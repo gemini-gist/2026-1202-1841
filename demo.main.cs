@@ -4,6 +4,7 @@
 
 using System;
 using System.Collections.Generic;
+using static Global.EasyObject;
 
 class Program
 {
@@ -49,6 +50,7 @@ class Program
                 {
                     Console.WriteLine($"  要素: {string.Join(", ", list)}");
                 }
+                Echo(results[i]); // EasyObjectのEchoで内容を表示
             }
 
             // 空白だけのパーステスト（0個のリストとして安全にパースされるか）
