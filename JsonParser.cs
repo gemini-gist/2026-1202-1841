@@ -8,20 +8,31 @@ using static Parlot.Fluent.Parsers;
 public static class AdvancedJsoncParser
 {
     private static readonly Parser<IReadOnlyList<object?>> JsoncList;
+    private static readonly Parser<TextSpan> CommentAndWhiteSpace;
 
     static AdvancedJsoncParser()
     {
-        // 1. 文字列（ダブルクオート・シングルクオート両対応、TextSpan を string に変換）
+        // ★ 空白・改行・単一行コメント(//)・複数行コメント(/* */)をまとめてスキップするパーサ
+        // （これを ParseContext.WhiteSpaceParser に設定すると、すべての Terms.* がコメントを自動スキップする）
+        CommentAndWhiteSpace = Capture(
+            ZeroOrMore(
+                OneOf(
+                    Literals.WhiteSpace(includeNewLines: true),
+                    Literals.Comments("//"),
+                    Literals.Comments("/*", "*/")
+                )
+            )
+        );
+
+        // 1. 文字列（ダブルクオート・シングルクオート両対応）
         var jsonString = OneOf(
             Terms.String(StringLiteralQuotes.Double),
             Terms.String(StringLiteralQuotes.Single)
         ).Then(span => span.ToString());
 
-        // 2. 16進数リテラル（前の空白をスキップし、0x/0X の直後に続く16進数字列を取得）
-        var hexNumber = SkipWhiteSpace(
-                OneOf(Literals.Text("0x"), Literals.Text("0X"))
-                    .SkipAnd(Literals.Pattern(c => Character.IsHexDigit(c)))
-            )
+        // 2. 16進数リテラル（Terms.Text を使うことで前の空白・コメントも自動スキップされる）
+        var hexNumber = Terms.Text("0x", caseInsensitive: true)
+            .SkipAnd(Literals.Pattern(c => Character.IsHexDigit(c)))
             .Then<object?>(hexSpan =>
             {
                 long val = long.Parse(hexSpan.ToString(), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
@@ -77,19 +88,25 @@ public static class AdvancedJsoncParser
         // 再帰のバインド
         jsonValue.Parser = OneOf(jsonString, jsonNumber, jsonObject, jsonArray, jsonTrue, jsonFalse, jsonNull);
 
-        // 7. エントリポイント（0個以上の JSONC ブロック + 末尾の空白を消費して終端まで到達）
+        // 7. エントリポイント（0個以上の JSONC ブロック + ファイル末尾の空白・コメントを消費して Eof）
         var singleJsonc = OneOf(jsonObject, jsonArray);
         JsoncList = ZeroOrMany(singleJsonc)
-            .AndSkip(SkipWhiteSpace(Always()))
+            .AndSkip(CommentAndWhiteSpace)
             .Eof();
     }
 
     public static IReadOnlyList<object?> Parse(string input)
     {
-        if (JsoncList.TryParse(input, out var result) && result is not null)
+        // ★ ParseContext を作成し、コメント対応の WhiteSpaceParser を指定する
+        var context = new ParseContext(new Scanner(input))
+        {
+            WhiteSpaceParser = CommentAndWhiteSpace
+        };
+
+        if (JsoncList.TryParse(context, out var result) && result is not null)
         {
             return result;
         }
-        throw new ParseException("JSONC リストのパースに失敗しました。");
+        throw new ParseException($"JSONC リストのパースに失敗しました。(位置: {context.Scanner.Cursor.Position})");
     }
 }
