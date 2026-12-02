@@ -7,68 +7,86 @@ using static Parlot.Fluent.Parsers;
 
 public static class AdvancedJsoncParser
 {
-    // ★ 戻り値を「単一の object?」から「object? のリスト（ReadOnlyList）」に変更
     private static readonly Parser<IReadOnlyList<object?>> JsoncList;
 
     static AdvancedJsoncParser()
     {
-        // --- 以前のデータ型・オブジェクト・配列の定義（そのまま維持） ---
+        // 1. 文字列（ダブルクオート・シングルクオート両対応、TextSpan を string に変換）
         var jsonString = OneOf(
             Terms.String(StringLiteralQuotes.Double),
             Terms.String(StringLiteralQuotes.Single)
-        );
+        ).Then(span => span.ToString());
 
-        var hexNumber = Terms.Pattern(c => Character.IsHexDigit(c))
-            .And(Prefix("0x", "0X"))
-            .Select(hexStr => (object)(decimal)long.Parse(hexStr, NumberStyles.HexNumber));
-
-        var decimalNumber = Terms.Decimal().Select(x => (object)x);
-        var jsonNumber = OneOf(hexNumber, decimalNumber);
-        var jsonTrue = Terms.Text("true").And(Value((object)true));
-        var jsonFalse = Terms.Text("false").And(Value((object)false));
-        var jsonNull = Terms.Text("null").And(Value((object?)null));
-
-        var jsonValue = Deferred<object?>();
-
-        var jsonArray = Terms.Char('[')
-            .And(ZeroOrMany(jsonValue, Terms.Char(',')))
-            .AndIgnored(Terms.Char(']'))
-            .Select(x => (object)x);
-
-        var jsonKey = OneOf(jsonString, Terms.Identifier());
-
-        var jsonProperty = jsonKey
-            .AndIgnored(Terms.Char(':'))
-            .And(jsonValue)
-            .Select(x => new KeyValuePair<string, object?>(x.Item1, x.Item2));
-
-        var jsonObject = Terms.Char('{')
-            .And(ZeroOrMany(jsonProperty, Terms.Char(',')))
-            .AndIgnored(Terms.Char('}'))
-            .Select(properties =>
+        // 2. 16進数リテラル（前の空白・コメントをスキップし、0x/0X の直後に続く16進数字列を取得）
+        var hexNumber = SkipWhiteSpace(
+                OneOf(Literals.Text("0x"), Literals.Text("0X"))
+                    .SkipAnd(Literals.Pattern(c => Character.IsHexDigit(c)))
+            )
+            .Then<object?>(hexSpan =>
             {
-                var dict = new Dictionary<string, object?>();
-                foreach (var prop in properties) dict[prop.Key] = prop.Value;
-                return (object)dict;
+                long val = long.Parse(hexSpan.Span, NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+                return (decimal)val;
             });
 
+        // 3. 10進数（decimal）およびリテラル値
+        var decimalNumber = Terms.Decimal().Then<object?>(x => x);
+        var jsonNumber = OneOf(hexNumber, decimalNumber);
+
+        var jsonTrue = Terms.Text("true").Then<object?>(true);
+        var jsonFalse = Terms.Text("false").Then<object?>(false);
+        var jsonNull = Terms.Text("null").Then<object?>(null);
+
+        // 再帰的な定義
+        var jsonValue = Deferred<object?>();
+
+        var comma = Terms.Char(',');
+
+        // 4. 配列（末尾カンマ許容）
+        var jsonArray = Terms.Char('[')
+            .SkipAnd(Separated(comma, jsonValue))
+            .AndSkip(ZeroOrOne(comma))
+            .AndSkip(Terms.Char(']'))
+            .Then<object?>(x => x);
+
+        // 5. オブジェクトのキー（クオートあり文字列、またはクオートなし識別子）
+        var jsonKey = OneOf(
+            jsonString,
+            Terms.Identifier().Then(span => span.ToString())
+        );
+
+        // 6. オブジェクトのプロパティと本体（末尾カンマ許容）
+        var jsonProperty = jsonKey
+            .AndSkip(Terms.Char(':'))
+            .And(jsonValue)
+            .Then(x => new KeyValuePair<string, object?>(x.Item1, x.Item2));
+
+        var jsonObject = Terms.Char('{')
+            .SkipAnd(Separated(comma, jsonProperty))
+            .AndSkip(ZeroOrOne(comma))
+            .AndSkip(Terms.Char('}'))
+            .Then<object?>(properties =>
+            {
+                var dict = new Dictionary<string, object?>();
+                foreach (var prop in properties)
+                {
+                    dict[prop.Key] = prop.Value;
+                }
+                return dict;
+            });
+
+        // 再帰のバインド
         jsonValue.Parser = OneOf(jsonString, jsonNumber, jsonObject, jsonArray, jsonTrue, jsonFalse, jsonNull);
 
-        // --- ここから修正 ---
-
-        // 単一の JSONC（オブジェクトまたは配列）の定義
+        // 7. エントリポイント（0個以上の JSONC ブロック + 末尾の空白・コメントを消費して終端まで到達）
         var singleJsonc = OneOf(jsonObject, jsonArray);
-
-        // ★ 拡張ポイント: 単一の JSONC が「0個以上」連続するリストとして定義
-        // Parlot のコンビネータ（Termsなど）が自動的に前後の空白やコメントを処理するため、
-        // 単に ZeroOrMany で囲むだけで、空白やコメント区切りでの連続に対応します。
-        JsoncList = ZeroOrMany(singleJsonc);
+        JsoncList = ZeroOrMany(singleJsonc)
+            .AndSkip(SkipWhiteSpace(Always()))
+            .Eof();
     }
 
-    // ★ 戻り値をリストに変更
     public static IReadOnlyList<object?> Parse(string input)
     {
-        if (JsoncList.TryParse(input, out var result))
+        if (JsoncList.TryParse(input, out var result) && result is not null)
         {
             return result;
         }
