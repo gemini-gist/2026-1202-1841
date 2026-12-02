@@ -29,6 +29,9 @@ class Program
 
         // 3つ目は配列リテラル
         [ ""extra_item1"", ""extra_item2"" ]
+
+        // 4つ目は文字列リテラル
+        ""string_item1""
         ";
 
         try
