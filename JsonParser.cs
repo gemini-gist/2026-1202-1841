@@ -17,14 +17,14 @@ public static class AdvancedJsoncParser
             Terms.String(StringLiteralQuotes.Single)
         ).Then(span => span.ToString());
 
-        // 2. 16進数リテラル（前の空白・コメントをスキップし、0x/0X の直後に続く16進数字列を取得）
+        // 2. 16進数リテラル（前の空白をスキップし、0x/0X の直後に続く16進数字列を取得）
         var hexNumber = SkipWhiteSpace(
                 OneOf(Literals.Text("0x"), Literals.Text("0X"))
                     .SkipAnd(Literals.Pattern(c => Character.IsHexDigit(c)))
             )
             .Then<object?>(hexSpan =>
             {
-                long val = long.Parse(hexSpan.Span, NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+                long val = long.Parse(hexSpan.ToString(), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
                 return (decimal)val;
             });
 
@@ -32,9 +32,9 @@ public static class AdvancedJsoncParser
         var decimalNumber = Terms.Decimal().Then<object?>(x => x);
         var jsonNumber = OneOf(hexNumber, decimalNumber);
 
-        var jsonTrue = Terms.Text("true").Then<object?>(true);
-        var jsonFalse = Terms.Text("false").Then<object?>(false);
-        var jsonNull = Terms.Text("null").Then<object?>(null);
+        var jsonTrue = Terms.Text("true").Then<object?>(_ => true);
+        var jsonFalse = Terms.Text("false").Then<object?>(_ => false);
+        var jsonNull = Terms.Text("null").Then<object?>(_ => null);
 
         // 再帰的な定義
         var jsonValue = Deferred<object?>();
@@ -77,7 +77,7 @@ public static class AdvancedJsoncParser
         // 再帰のバインド
         jsonValue.Parser = OneOf(jsonString, jsonNumber, jsonObject, jsonArray, jsonTrue, jsonFalse, jsonNull);
 
-        // 7. エントリポイント（0個以上の JSONC ブロック + 末尾の空白・コメントを消費して終端まで到達）
+        // 7. エントリポイント（0個以上の JSONC ブロック + 末尾の空白を消費して終端まで到達）
         var singleJsonc = OneOf(jsonObject, jsonArray);
         JsoncList = ZeroOrMany(singleJsonc)
             .AndSkip(SkipWhiteSpace(Always()))
