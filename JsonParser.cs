@@ -94,7 +94,8 @@ public static class AdvancedJsoncParser
             .Eof();
     }
 
-    public static IReadOnlyList<object?> Parse(string input)
+    //public static IReadOnlyList<object?> Parse(string input)
+    public static object?[] Parse(string input)
     {
         var context = new ParseContext(new Scanner(input))
         {
@@ -103,7 +104,8 @@ public static class AdvancedJsoncParser
 
         if (JsoncList.TryParse(context, out var result) && result is not null)
         {
-            return result;
+            var list = new List<object?>(result);
+            return list.ToArray();
         }
         throw new ParseException($"JSONC リストのパースに失敗しました。(位置: {context.Scanner.Cursor.Position})");
     }
