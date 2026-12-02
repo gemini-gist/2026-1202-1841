@@ -12,10 +12,9 @@ public static class AdvancedJsoncParser
 
     static AdvancedJsoncParser()
     {
-        // ★ 空白・改行・単一行コメント(//)・複数行コメント(/* */)をまとめてスキップするパーサ
-        // （これを ParseContext.WhiteSpaceParser に設定すると、すべての Terms.* がコメントを自動スキップする）
+        // 空白・改行・単一行コメント(//)・複数行コメント(/* */)をまとめてスキップするパーサ
         CommentAndWhiteSpace = Capture(
-            ZeroOrMore(
+            ZeroOrMany(
                 OneOf(
                     Literals.WhiteSpace(includeNewLines: true),
                     Literals.Comments("//"),
@@ -30,7 +29,7 @@ public static class AdvancedJsoncParser
             Terms.String(StringLiteralQuotes.Single)
         ).Then(span => span.ToString());
 
-        // 2. 16進数リテラル（Terms.Text を使うことで前の空白・コメントも自動スキップされる）
+        // 2. 16進数リテラル
         var hexNumber = Terms.Text("0x", caseInsensitive: true)
             .SkipAnd(Literals.Pattern(c => Character.IsHexDigit(c)))
             .Then<object?>(hexSpan =>
@@ -97,7 +96,6 @@ public static class AdvancedJsoncParser
 
     public static IReadOnlyList<object?> Parse(string input)
     {
-        // ★ ParseContext を作成し、コメント対応の WhiteSpaceParser を指定する
         var context = new ParseContext(new Scanner(input))
         {
             WhiteSpaceParser = CommentAndWhiteSpace
