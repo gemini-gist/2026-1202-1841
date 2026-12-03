@@ -1,16 +1,18 @@
-using System;
-using System.Collections.Generic;
-using System.Globalization;
+﻿namespace Global;
+
 using Parlot;
 using Parlot.Fluent;
+using System.Collections.Generic;
+using System.Globalization;
 using static Parlot.Fluent.Parsers;
 
-public static class AdvancedJsoncParser
+public static class ParlotJsoncParser
 {
+    private static readonly Parser<object?> Jsonc;
     private static readonly Parser<IReadOnlyList<object?>> JsoncList;
     private static readonly Parser<TextSpan> CommentAndWhiteSpace;
 
-    static AdvancedJsoncParser()
+    static ParlotJsoncParser()
     {
         // 空白・改行・単一行コメント(//)・複数行コメント(/* */)をまとめてスキップするパーサ
         CommentAndWhiteSpace = Capture(
@@ -87,15 +89,39 @@ public static class AdvancedJsoncParser
         // 再帰のバインド
         jsonValue.Parser = OneOf(jsonString, jsonNumber, jsonObject, jsonArray, jsonTrue, jsonFalse, jsonNull);
 
+#if false
         // 7. エントリポイント（0個以上の JSONC ブロック + ファイル末尾の空白・コメントを消費して Eof）
         var singleJsonc = OneOf(jsonObject, jsonArray);
         JsoncList = ZeroOrMany(singleJsonc)
             .AndSkip(CommentAndWhiteSpace)
             .Eof();
+#else
+        // 7. エントリポイント
+        Jsonc = jsonValue
+            .AndSkip(CommentAndWhiteSpace)
+            .Eof();
+        // 「JSON値 + 任意のカンマ（0個以上）」の繰り返しとすることで、
+        // 空白・コメント区切り、カンマ区切り、末尾カンマ、それらの混在をすべて許容する
+        JsoncList = ZeroOrMany(jsonValue.AndSkip(ZeroOrOne(comma)))
+            .AndSkip(CommentAndWhiteSpace)
+            .Eof();
+#endif
     }
 
-    //public static IReadOnlyList<object?> Parse(string input)
-    public static object?[] Parse(string input)
+    public static object? ParseJson(string input)
+    {
+        var context = new ParseContext(new Scanner(input))
+        {
+            WhiteSpaceParser = CommentAndWhiteSpace
+        };
+
+        if (Jsonc.TryParse(context, out var result))
+        {
+            return result;
+        }
+        throw new ParseException($"JSONC 値のパースに失敗しました。(位置: {context.Scanner.Cursor.Position})");
+    }
+    public static object?[] ParseJsonSequence(string input)
     {
         var context = new ParseContext(new Scanner(input))
         {

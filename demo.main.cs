@@ -32,11 +32,15 @@ class Program
 
         // 4つ目は文字列リテラル
         ""string_item1""
+
+        // 5つ目は空の配列リテラル
+        []
+
         ";
 
         try
         {
-            var results = AdvancedJsoncParser.Parse(multiJsoncText);
+            var results = Global.ParlotJsoncParser.ParseJsonSequence(multiJsoncText);
 
             Console.WriteLine($"--- パース成功 (検出数: {results.Length}個) ---");
             Echo(results); // EasyObjectのEchoで内容を表示
@@ -58,7 +62,7 @@ class Program
             }
 
             // 空白だけのパーステスト（0個のリストとして安全にパースされるか）
-            var emptyResult = AdvancedJsoncParser.Parse("   // コメントのみの空ファイル   ");
+            var emptyResult = Global.ParlotJsoncParser.ParseJsonSequence("   // コメントのみの空ファイル   ");
             Console.WriteLine($"\n空ファイルのパース結果: {emptyResult.Length}個の要素");
         }
         catch (Exception ex)
